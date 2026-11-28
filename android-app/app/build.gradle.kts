@@ -72,8 +72,8 @@ android {
 }
 
 dependencies {
-    // Compose BOM (Feb 2024 stable)
-    val composeBom = platform("androidx.compose:compose-bom:2024.02.00")
+    // Compose BOM (Sept 2024 — Kotlin 2.0 compatible)
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
