@@ -23,7 +23,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Android SDK manually
+      - name: Install Android SDK cmdline-tools
         shell: bash
         run: |
           set -ex
@@ -36,30 +36,45 @@ jobs:
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
           echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
-          # Verify
-          ls -la $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/
-          $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --version || true
           yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
           $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Bootstrap Gradle (download dist and generate wrapper)
+        working-directory: android-app
+        shell: bash
+        run: |
+          set -ex
+          GRADLE_VERSION=8.2.1
+          # Remove any committed wrapper to avoid version mismatch
+          rm -f gradle/wrapper/gradle-wrapper.jar gradlew gradlew.bat
+          wget -q "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -O $HOME/gradle.zip
+          mkdir -p $HOME/gradle-dist
+          unzip -q $HOME/gradle.zip -d $HOME/gradle-dist
+          GRADLE_HOME=$HOME/gradle-dist/gradle-${GRADLE_VERSION}
+          $GRADLE_HOME/bin/gradle wrapper --gradle-version ${GRADLE_VERSION}
+          chmod +x gradlew
+          ls -la gradlew gradle/wrapper/
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
         with:
-          gradle-version: '8.2.1'
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-8.2.1-${{ hashFiles('android-app/**/*.gradle.kts', 'android-app/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-8.2.1-
 
       - name: Build Debug APK
         working-directory: android-app
         shell: bash
         run: |
           set +e
-          # Use --console=plain to get deterministic output; redirect to file
           ./gradlew assembleDebug --no-daemon --console=plain > debug-build.log 2>&1
           rc=$?
           echo "=== Gradle exit code: $rc ==="
-          echo "=== Last 200 lines of build log ==="
+          echo "=== Last 200 lines ==="
           tail -200 debug-build.log
-          # Emit all e: error lines and FAILED lines as annotations
-          grep -nE "^e: |FAILED|^\* What went wrong|^Caused by:" debug-build.log | tail -80 | while IFS= read -r line; do
+          grep -nE "^e: |FAILED|^\* What went wrong|^Caused by:|^> .*FAILED" debug-build.log | tail -80 | while IFS= read -r line; do
             echo "::error::$line"
           done
           exit $rc
@@ -74,11 +89,13 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build Release AAB (unsigned)
+        if: success()
         working-directory: android-app
-        run: ./gradlew bundleRelease --no-daemon
+        run: ./gradlew bundleRelease --no-daemon --console=plain
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: diplomaone-debug-apk
           path: android-app/app/build/outputs/apk/debug/*.apk
@@ -87,6 +104,7 @@ jobs:
 
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: diplomaone-release-aab
           path: android-app/app/build/outputs/bundle/release/*.aab
@@ -94,6 +112,7 @@ jobs:
           if-no-files-found: error
 
       - name: List outputs
+        if: always()
         run: |
           echo "=== APK ==="
           ls -lh android-app/app/build/outputs/apk/debug/ || true
