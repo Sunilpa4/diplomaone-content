@@ -23,40 +23,51 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Android SDK command-line tools
+      - name: Detect preinstalled Android SDK
+        id: android-sdk
         shell: bash
         run: |
-          set -euo pipefail
-          export ANDROID_SDK_ROOT=$HOME/android-sdk
-          mkdir -p $ANDROID_SDK_ROOT/cmdline-tools
-          cd /tmp
-          echo "Downloading cmdline-tools..."
-          wget -nv https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdtools.zip
-          echo "Unzipping..."
-          unzip -q cmdtools.zip -d $ANDROID_SDK_ROOT/cmdline-tools
-          mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest
-          export PATH=$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
-          echo "sdkmanager version:"
-          sdkmanager --version
-          echo "Accepting licenses..."
-          yes | sdkmanager --licenses >/dev/null
-          echo "Installing platforms;android-34 build-tools;34.0.0..."
-          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
-          # Write local.properties for AGP
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > $GITHUB_WORKSPACE/android-app/local.properties
-          echo "SDK installation complete."
+          set -ex
+          # The GitHub runner image ships with Android SDK pre-installed
+          for candidate in /usr/local/lib/android/sdk $ANDROID_HOME $ANDROID_SDK_ROOT; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              echo "Found SDK at $candidate"
+              ls "$candidate" 2>/dev/null || true
+              # Find sdkmanager
+              SDKMAN=$(find "$candidate" -name sdkmanager -type f 2>/dev/null | head -1)
+              if [ -n "$SDKMAN" ]; then
+                echo "sdkmanager found: $SDKMAN"
+                echo "sdk.dir=$candidate" > $GITHUB_WORKSPACE/android-app/local.properties
+                echo "ANDROID_SDK_ROOT=$candidate" >> $GITHUB_ENV
+                echo "ANDROID_HOME=$candidate" >> $GITHUB_ENV
+                echo "$(dirname $SDKMAN)" >> $GITHUB_PATH
+                echo "SDK_PATH=$candidate" >> $GITHUB_OUTPUT
+                echo "SDKMAN=$SDKMAN" >> $GITHUB_OUTPUT
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::No Android SDK found on runner!"
+          exit 1
+
+      - name: Install Android SDK platform 34
+        shell: bash
+        run: |
+          set -ex
+          SDKMAN="${{ steps.android-sdk.outputs.SDKMAN }}"
+          echo "Using sdkmanager: $SDKMAN"
+          yes | $SDKMAN --licenses >/dev/null 2>&1 || true
+          $SDKMAN --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "--- Installed platforms ---"
           ls $ANDROID_SDK_ROOT/platforms/
+          echo "--- Installed build-tools ---"
           ls $ANDROID_SDK_ROOT/build-tools/
 
       - name: Bootstrap Gradle
         working-directory: android-app
         shell: bash
         run: |
-          set -euo pipefail
+          set -ex
           GRADLE_VERSION=8.2.1
           rm -f gradle/wrapper/gradle-wrapper.jar gradlew gradlew.bat
           wget -nv "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -O $HOME/gradle.zip
