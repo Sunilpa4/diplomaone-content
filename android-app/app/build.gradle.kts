@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // ---- Optional release signing ----
@@ -41,8 +42,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false  // disable R8 for now to avoid any issues with AdMob/JSoup
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (useReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
@@ -63,9 +64,6 @@ android {
     buildFeatures {
         compose = true
     }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
-    }
     packaging {
         resources {
             excludes += "/META-INF/{AL20,LGPL2.1}"
@@ -74,7 +72,7 @@ android {
 }
 
 dependencies {
-    // Compose BOM
+    // Compose BOM (Feb 2024 stable)
     val composeBom = platform("androidx.compose:compose-bom:2024.02.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
@@ -95,15 +93,15 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.17.2")
 
-    // WebView for rendering paper content (HTML with MathJax)
+    // WebView for rendering paper content
     implementation("androidx.webkit:webkit:1.10.0")
 
-    // AdMob (Google Mobile Ads)
+    // AdMob
     implementation("com.google.android.gms:play-services-ads:22.6.0")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
-    // Coil for image loading (optional, for logos / native ad images)
+    // Coil
     implementation("io.coil-kt:coil-compose:2.5.0")
 }
