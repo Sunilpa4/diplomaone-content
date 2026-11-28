@@ -93,6 +93,17 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            android-app/build-debug.log
+            android-app/build-release.log
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: List outputs
         run: |
           echo "=== APK ==="
