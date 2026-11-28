@@ -23,26 +23,44 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Accept Android licenses & ensure platform 34 + build-tools
+      - name: Accept Android licenses & install platform 34
         run: |
-          set -e
-          # Locate sdkmanager on the hosted runner image
-          SDKMAN=""
-          for candidate in \
-            "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"; do
-            if [ -x "$candidate" ]; then SDKMAN="$candidate"; break; fi
-          done
+          set -ex
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_HOME" 2>/dev/null || true
+          # Find sdkmanager anywhere in SDK
+          SDKMAN=$(find "$ANDROID_HOME" -name sdkmanager -type f 2>/dev/null | head -1)
           if [ -z "$SDKMAN" ]; then
-            mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+            echo "sdkmanager not found, downloading cmdline-tools..."
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
             cd /tmp
             wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdtools.zip
-            unzip -q cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
-            mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-            SDKMAN="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            unzip -q cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            SDKMAN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           fi
+          echo "Using sdkmanager: $SDKMAN"
+          chmod +x "$SDKMAN"
           yes | $SDKMAN --licenses >/dev/null 2>&1 || true
           $SDKMAN "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Setup Gradle (bootstrap)
+        working-directory: android-app
+        run: |
+          set -ex
+          # Download Gradle 8.2.1 distribution manually
+          GRADLE_VERSION=8.2.1
+          wget -q --show-progress "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -O $HOME/gradle.zip
+          mkdir -p $HOME/gradle-dist
+          unzip -q $HOME/gradle.zip -d $HOME/gradle-dist
+          GRADLE_HOME=$HOME/gradle-dist/gradle-${GRADLE_VERSION}
+          ls -la $GRADLE_HOME/bin/
+          chmod +x $GRADLE_HOME/bin/gradle
+          # Generate wrapper into the project
+          $GRADLE_HOME/bin/gradle wrapper --gradle-version ${GRADLE_VERSION} --no-daemon
+          ls -la gradlew gradle/wrapper/
+          chmod +x gradlew
 
       - name: Cache Gradle
         uses: actions/cache@v4
@@ -53,29 +71,17 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('android-app/gradle/wrapper/gradle-wrapper.properties', 'android-app/**/*.gradle.kts') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      - name: Make gradlew executable
-        working-directory: android-app
-        run: chmod +x gradlew
-
       - name: Build Debug APK
         working-directory: android-app
         run: |
-          set +e
-          ./gradlew assembleDebug --no-daemon --stacktrace > build-debug.log 2>&1
-          rc=$?
-          echo "=== Gradle exit code: $rc ==="
-          tail -100 build-debug.log
-          exit $rc
+          set -ex
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Build Release AAB (unsigned)
         working-directory: android-app
         run: |
-          set +e
-          ./gradlew bundleRelease --no-daemon --stacktrace > build-release.log 2>&1
-          rc=$?
-          echo "=== Gradle exit code: $rc ==="
-          tail -100 build-release.log
-          exit $rc
+          set -ex
+          ./gradlew bundleRelease --no-daemon --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
@@ -92,17 +98,6 @@ jobs:
           path: android-app/app/build/outputs/bundle/release/*.aab
           retention-days: 30
           if-no-files-found: error
-
-      - name: Upload build logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: |
-            android-app/build-debug.log
-            android-app/build-release.log
-          retention-days: 7
-          if-no-files-found: ignore
 
       - name: List outputs
         run: |
