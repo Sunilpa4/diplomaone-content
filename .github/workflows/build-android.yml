@@ -23,37 +23,20 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Install Android SDK cmdline-tools
-        shell: bash
-        run: |
-          set -ex
-          export ANDROID_SDK_ROOT=$HOME/android-sdk
-          mkdir -p $ANDROID_SDK_ROOT/cmdline-tools
-          cd /tmp
-          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O cmdtools.zip
-          unzip -q cmdtools.zip -d $ANDROID_SDK_ROOT/cmdline-tools
-          mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
-          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
-          $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
-          # Write local.properties so AGP can find the SDK
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > android-app/local.properties
-          echo "--- local.properties ---"
-          cat android-app/local.properties
-          echo "--- SDK contents ---"
-          ls $ANDROID_SDK_ROOT/platforms/
-          ls $ANDROID_SDK_ROOT/build-tools/
+      - name: Setup Android SDK via nttld/setup-android
+        uses: nttld/setup-android@v1
+        with:
+          api-level: 34
+          build-tools: 34.0.0
+          cmake: false
+          ndk: false
 
-      - name: Bootstrap Gradle (download dist and generate wrapper)
+      - name: Bootstrap Gradle
         working-directory: android-app
         shell: bash
         run: |
           set -ex
           GRADLE_VERSION=8.2.1
-          # Remove any committed wrapper to avoid version mismatch
           rm -f gradle/wrapper/gradle-wrapper.jar gradlew gradlew.bat
           wget -q "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -O $HOME/gradle.zip
           mkdir -p $HOME/gradle-dist
@@ -80,22 +63,13 @@ jobs:
           ./gradlew assembleDebug --no-daemon --console=plain > debug-build.log 2>&1
           rc=$?
           echo "=== Gradle exit code: $rc ==="
-          # Print the whole log so we can see errors in the step output
           cat debug-build.log
-          # Emit any line that looks like an error
-          grep -niE "^e:|^w:|error[: ]|unresolved|exception|failed|what went wrong|caused by:|could not|execution failed|cannot|doesn't|duplicate|^> task|^> " debug-build.log | tail -100 | while IFS= read -r line; do
+          grep -niE "^e:|^w:|error[: ]|unresolved|exception|failed|what went wrong|caused by:|could not|execution failed|cannot|duplicate|^> task|^> " debug-build.log | tail -100 | while IFS= read -r line; do
             echo "::error::$line"
-          done
-          # Also just dump the area around BUILD FAILED
-          echo "=== Context around BUILD FAILED ==="
-          grep -n "BUILD FAILED" debug-build.log | head -1 | while IFS=: read ln rest; do
-            start=$((ln-50)); if [ $start -lt 1 ]; then start=1; fi
-            end=$((ln+10))
-            sed -n "${start},${end}p" debug-build.log
           done
           exit $rc
 
-      - name: Upload full build log
+      - name: Upload build log
         uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -104,7 +78,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Build Release AAB (unsigned)
+      - name: Build Release AAB
         if: success()
         working-directory: android-app
         run: ./gradlew bundleRelease --no-daemon --console=plain
