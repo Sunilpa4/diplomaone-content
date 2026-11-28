@@ -33,8 +33,9 @@ object AdManager {
     private const val NATIVE_ID = "ca-app-pub-9622139822966375/7199780155"
 
     // Banner disabled for now; reserved for later use
-    // private const val BANNER_ID = "ca-app-pub-..."
+    private const val BANNER_ID = "ca-app-pub-3940256099942544/6300978111" // placeholder test ID; replace with real when enabling
 
+    fun bannerAdUnitId(): String = BANNER_ID
     fun nativeAdUnitId(): String = NATIVE_ID
     fun rewardedAdUnitId(): String = REWARDED_ID
 

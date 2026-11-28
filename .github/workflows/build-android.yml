@@ -74,8 +74,16 @@ jobs:
           echo "=== Gradle exit code: $rc ==="
           # Print the whole log so we can see errors in the step output
           cat debug-build.log
-          grep -nE "e: |error: |Unresolved|FAILED|What went wrong|Caused by:" debug-build.log | tail -100 | while IFS= read -r line; do
+          # Emit any line that looks like an error
+          grep -niE "^e:|^w:|error[: ]|unresolved|exception|failed|what went wrong|caused by:|could not|execution failed|cannot|doesn't|duplicate|^> task|^> " debug-build.log | tail -100 | while IFS= read -r line; do
             echo "::error::$line"
+          done
+          # Also just dump the area around BUILD FAILED
+          echo "=== Context around BUILD FAILED ==="
+          grep -n "BUILD FAILED" debug-build.log | head -1 | while IFS=: read ln rest; do
+            start=$((ln-50)); if [ $start -lt 1 ]; then start=1; fi
+            end=$((ln+10))
+            sed -n "${start},${end}p" debug-build.log
           done
           exit $rc
 
