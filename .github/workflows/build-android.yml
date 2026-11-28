@@ -52,19 +52,21 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./gradlew assembleDebug --no-daemon 2>&1 | tee debug-build.log
-          rc=${PIPESTATUS[0]}
-          echo "=== Last 120 lines of build log ==="
-          tail -120 debug-build.log
-          # Emit errors as workflow annotations for easy viewing
-          grep -E "^e: |^\* What went wrong|^Caused by|^FAILURE|^> Task" debug-build.log | tail -50 | while IFS= read -r line; do
+          # Use --console=plain to get deterministic output; redirect to file
+          ./gradlew assembleDebug --no-daemon --console=plain > debug-build.log 2>&1
+          rc=$?
+          echo "=== Gradle exit code: $rc ==="
+          echo "=== Last 200 lines of build log ==="
+          tail -200 debug-build.log
+          # Emit all e: error lines and FAILED lines as annotations
+          grep -nE "^e: |FAILED|^\* What went wrong|^Caused by:" debug-build.log | tail -80 | while IFS= read -r line; do
             echo "::error::$line"
           done
           exit $rc
 
-      - name: Upload build log
-        if: failure()
+      - name: Upload full build log
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: build-log
           path: android-app/debug-build.log
