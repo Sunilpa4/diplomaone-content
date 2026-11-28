@@ -69,7 +69,7 @@ fun SemestersScreen(
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.height(72.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

@@ -73,10 +73,8 @@ fun AppRoot() {
         )
     }
 
-    Scaffold(
-        bottomBar = { BannerAdBar() }
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+    // No banner ad at this time (per user decision). Native ads will be added inside lists later.
+    Box(modifier = Modifier.fillMaxSize()) {
             NavHost(navController = navController, startDestination = Routes.BRANCHES) {
 
                 composable(Routes.BRANCHES) {

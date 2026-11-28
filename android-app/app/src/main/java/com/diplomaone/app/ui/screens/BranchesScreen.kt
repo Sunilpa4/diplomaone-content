@@ -69,7 +69,7 @@ fun BranchesScreen(onBranchClick: (Branch) -> Unit) {
                     }
                 }
             }
-            item { Spacer(modifier = Modifier.height(72.dp)) } // space for banner
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

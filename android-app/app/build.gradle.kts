@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// ---- Optional release signing ----
+// Create a keystore once with:
+//   keytool -genkey -v -keystore release.keystore -alias diplomaone -keyalg RSA -keysize 2048 -validity 10000
+// Then create keystore.properties at project root (NEVER commit it!):
+//   storeFile=../release.keystore
+//   storePassword=YOUR_STORE_PASS
+//   keyAlias=diplomaone
+//   keyPassword=YOUR_KEY_PASS
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val useReleaseSigning = keystorePropertiesFile.exists()
+
 android {
     namespace = "com.diplomaone.app"
     compileSdk = 34
@@ -13,23 +24,41 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        if (useReleaseSigning) {
+            create("release") {
+                val props = java.util.Properties().apply { load(keystorePropertiesFile.inputStream()) }
+                storeFile = file(props["storeFile"] as String)
+                storePassword = props["storePassword"] as String
+                keyAlias = props["keyAlias"] as String
+                keyPassword = props["keyPassword"] as String
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (useReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             isMinifyEnabled = false
+            applicationIdSuffix = ".debug"
         }
     }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions {
-        jvmTarget = "1.8"
+        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -39,7 +68,7 @@ android {
     }
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/{AL20,LGPL2.1}"
         }
     }
 }
@@ -69,12 +98,12 @@ dependencies {
     // WebView for rendering paper content (HTML with MathJax)
     implementation("androidx.webkit:webkit:1.10.0")
 
-    // AdMob
+    // AdMob (Google Mobile Ads)
     implementation("com.google.android.gms:play-services-ads:22.6.0")
 
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
-    // Coil for image loading (optional, for logos)
+    // Coil for image loading (optional, for logos / native ad images)
     implementation("io.coil-kt:coil-compose:2.5.0")
 }

@@ -82,7 +82,7 @@ fun SessionsScreen(
                 }
                 // Insert native ad card placeholder every 2 items (you integrate NativeAd in a real Compose AdView)
             }
-            item { Spacer(modifier = Modifier.height(72.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 }

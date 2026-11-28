@@ -26,10 +26,10 @@
             </intent-filter>
         </activity>
 
-        <!-- AdMob App ID (TEST ID - replace with real ca-app-pub-xxxxxxxxxxxxxxxx~yyyyyyyyyy) -->
+        <!-- AdMob App ID (PRODUCTION) for com.diplomaone.app -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713"/>
+            android:value="ca-app-pub-9622139822966375~2957282817"/>
     </application>
 
 </manifest>
