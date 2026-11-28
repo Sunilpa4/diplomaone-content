@@ -72,9 +72,9 @@ jobs:
           ./gradlew assembleDebug --no-daemon --console=plain > debug-build.log 2>&1
           rc=$?
           echo "=== Gradle exit code: $rc ==="
-          echo "=== Last 200 lines ==="
-          tail -200 debug-build.log
-          grep -nE "^e: |FAILED|^\* What went wrong|^Caused by:|^> .*FAILED" debug-build.log | tail -80 | while IFS= read -r line; do
+          # Print the whole log so we can see errors in the step output
+          cat debug-build.log
+          grep -nE "e: |error: |Unresolved|FAILED|What went wrong|Caused by:" debug-build.log | tail -100 | while IFS= read -r line; do
             echo "::error::$line"
           done
           exit $rc
