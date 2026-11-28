@@ -3,9 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val keystorePropertiesFile = rootProject.file("keystore.properties")
-val useReleaseSigning = keystorePropertiesFile.exists()
-
 android {
     namespace = "com.diplomaone.app"
     compileSdk = 34
@@ -19,26 +16,11 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
-    signingConfigs {
-        if (useReleaseSigning) {
-            create("release") {
-                val props = java.util.Properties().apply { load(keystorePropertiesFile.inputStream()) }
-                storeFile = file(props["storeFile"] as String)
-                storePassword = props["storePassword"] as String
-                keyAlias = props["keyAlias"] as String
-                keyPassword = props["keyPassword"] as String
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (useReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
-            }
         }
         debug {
             isMinifyEnabled = false
