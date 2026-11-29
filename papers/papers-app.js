@@ -19,6 +19,40 @@ function navBtns(buttons){
 }
 function clearNav(){var old=root().querySelector('.navrow');if(old)old.remove();}
 
+// ---- Shared helpers (reliability + Gujarati/image fixes) -------------------
+var GUSEL='.gu,[lang="gu"],.gu-text,.qgu,.group-gu';
+function guCount(s){var m=String(s||'').match(/[\u0A80-\u0AFF]/g);return m?m.length:0;}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+// Paper images live next to the paper in GitHub as "<session>.assets/NNNN.webp".
+// Relative paths must resolve against the GitHub folder, never against the WordPress REST URL
+// that paid papers are delivered from (that produced broken diagrams in paid papers).
+function assetUrl(code,src,base){
+ if(!src||/^(https?:|data:|blob:|#|\/\/)/i.test(src))return src;
+ if(/^[\w.-]+\.assets\//.test(src))return GH+encodeURIComponent(code)+'/'+src.split('/').map(encodeURIComponent).join('/');
+ try{return new URL(src,base).href;}catch(e){return src;}
+}
+// Large paid papers (1-2 MB) can fail intermittently through WordPress/CDN layers.
+// Retry network errors, timeouts, HTTP 429 and 5xx. Never retry 401/403/404.
+function fetchRetry(url,opts,tries){
+ tries=tries||3;var n=0;
+ function go(){
+  n++;
+  var ctl=(typeof AbortController!=='undefined')?new AbortController():null;
+  var to=ctl?setTimeout(function(){ctl.abort();},90000):null;
+  var o=Object.assign({},opts||{});if(ctl)o.signal=ctl.signal;
+  return fetch(url,o).then(function(r){
+   if(to)clearTimeout(to);
+   if((r.status===429||r.status>=500)&&n<tries)return sleep(1200*n).then(go);
+   return r;
+  },function(e){
+   if(to)clearTimeout(to);
+   if(n<tries)return sleep(1200*n).then(go);
+   throw e;
+  });
+ }
+ return go();
+}
+
 function ensureDesign(){
  if(D.getElementById('d1p-paper-design'))return;
  var st=D.createElement('style');st.id='d1p-paper-design';
@@ -113,9 +147,10 @@ function renderSessions(code){
   else if(pu)act='<span data-ps="'+esc(s)+'" class="note">Checking purchase…</span>';
   else act='<span class="note">Purchase link coming soon</span>';
   return '<div class="ses"><b>'+esc(lbl)+'</b><span class="tag '+(fr?'':'locked')+'">'+(fr?'FREE':'PAID')+'</span><div class="act">'+act+'</div></div>';
- }).join('')+'</div><div id="rdr"></div>';
+ }).join('')+'</div>'+(fr?'':'<p class="note" style="margin-top:14px">Paid but still locked? <button class="btn" data-refresh>Refresh access</button></p>')+'<div id="rdr"></div>';
  clearNav();root().insertBefore(navBtns([{l:'← Branches',fn:renderBranches},{l:'← Semesters',fn:function(){renderSems(b);}},{l:'← Subjects',fn:function(){renderSubs(b,st.s);}}]),v);
  v.querySelectorAll('[data-read]').forEach(function(btn){btn.onclick=function(){openReader(code,btn.getAttribute('data-read'),true);};});
+ var rfr=v.querySelector('[data-refresh]');if(rfr)rfr.onclick=function(){renderSessions(code);};
  v.querySelectorAll('[data-ps]').forEach(function(el){
   var s=el.getAttribute('data-ps');var key=code+'/'+s;var pu=P[key];var pr=PR[b.k]||29;
   checkAccess(code,s).then(function(stt){
@@ -130,6 +165,8 @@ function _lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 function _ownKey(code,sess){return code+'/'+sess;}
 function isLocallyOwned(code,sess){var o=_lsGet('d1p_owned')||{};return !!o[_ownKey(code,sess)];}
 function markOwned(code,sess){var o=_lsGet('d1p_owned')||{};o[_ownKey(code,sess)]=Date.now();_lsSet('d1p_owned',o);}
+// If the server refuses a paper this browser believed it owned (different account, refund), forget the stale flag.
+function clearOwned(code,sess){var o=_lsGet('d1p_owned')||{};delete o[_ownKey(code,sess)];_lsSet('d1p_owned',o);}
 function setPending(code,sess){_lsSet('d1p_pending',{key:_ownKey(code,sess),code:code,sess:sess,time:Date.now()});}
 function getPending(){return _lsGet('d1p_pending');}
 function clearPending(){_lsSet('d1p_pending',null);}
@@ -170,7 +207,7 @@ function checkAccessServer(code,sess){
   if(!nonce)return'guest';
   var url=rest+'access?code='+encodeURIComponent(code)+'&session='+encodeURIComponent(sess);
   var hd={'X-WP-Nonce':nonce};
-  return fetch(url,{cache:'no-store',credentials:'same-origin',headers:hd}).then(function(r){
+  return fetchRetry(url,{cache:'no-store',credentials:'same-origin',headers:hd}).then(function(r){
    if(r.status===401)return'guest';
    if(!r.ok)throw new Error('HTTP '+r.status);
    return r.json().then(function(d){return d.owned?'owned':'locked';});
@@ -197,10 +234,22 @@ function openReader(code,sess,free){
    : String(cfg.rest||'/wp-json/diplomaone/v1/')+'paper/'+encodeURIComponent(code)+'/'+encodeURIComponent(sess);
   var headers={};
   var ready=free?Promise.resolve(true):refreshReaderNonce().then(function(nonce){if(!nonce)throw new Error('Please sign in with the account used for purchase.');headers['X-WP-Nonce']=nonce;return true;});
-  ready.then(function(){return fetch(url,{cache:'no-store',credentials:'same-origin',headers:headers});}).then(function(r){
-   if(!r.ok)throw new Error('Paper file not available (HTTP '+r.status+').');
+  ready.then(function(){return fetchRetry(url,{cache:'no-store',credentials:'same-origin',headers:headers});}).then(function(r){
+   if(!r.ok){
+    if(!free&&(r.status===401||r.status===403)){
+     clearOwned(code,sess);
+     throw new Error('This account does not have access to this paper yet (HTTP '+r.status+'). Sign in with the account used for purchase. If you just paid, wait a few seconds and press "Refresh access".');
+    }
+    if(r.status===404)throw new Error('This paper file was not found (HTTP 404). Please contact support with the subject name and session.');
+    throw new Error('The server is busy (HTTP '+r.status+'). Please try again in a moment.');
+   }
    return r.text();
-  }).then(function(src){renderPaper(tgt,src,url,sess,code);}).catch(function(e){tgt.innerHTML='<div class="err">'+esc(e.message||'Could not load paper.')+'</div>';});
+  }).then(function(src){renderPaper(tgt,src,url,sess,code);}).catch(function(e){
+   var msg=(e&&e.name==='AbortError')?'The paper took too long to load. Please check your connection and try again.':(e&&e.message)||'Could not load paper.';
+   if(/Failed to fetch|NetworkError|Load failed/i.test(msg))msg='Network problem while loading the paper. Please check your connection and try again.';
+   tgt.innerHTML='<div class="err">'+esc(msg)+'<div style="margin-top:10px"><button class="btn" data-retry>Try again</button></div></div>';
+   var rb=tgt.querySelector('[data-retry]');if(rb)rb.onclick=function(){openReader(code,sess,free);};
+  });
  }
  if(free){doFetch();return;}
  checkAccess(code,sess).then(function(stt){
@@ -230,7 +279,11 @@ function renderPaper(tgt,src,url,sess,code){
  var tEl=doc.querySelector('.hero h1,.paper-summary h3,h1');var title=tEl?tEl.textContent.trim():(doc.querySelector('title')?.textContent.trim()||'Solved paper');
  var mEl=doc.querySelector('.meta,.paper-meta,.paper-summary .paper-kicker');var meta=mEl?mEl.textContent.replace(/\s+/g,' ').trim():sess.replace(/-/g,' ');
  var h=D.createElement('div');h.innerHTML=doc.body.innerHTML;
- h.querySelectorAll('img[src]').forEach(function(img){var s=img.getAttribute('src');if(s&&!/^(https?:|data:|blob:|#)/i.test(s))img.src=new URL(s,url).href;});
+ h.querySelectorAll('img[src]').forEach(function(img){var s=img.getAttribute('src');if(s&&!/^(https?:|data:|blob:|#)/i.test(s))img.src=assetUrl(code,s,url);});
+ // Papers declare their language in <meta name="paper-language">. "en-only" papers are the newer
+ // English-only solutions: never offer older/mismatched Gujarati for them.
+ var langMeta=doc.querySelector('meta[name="paper-language"]');
+ var declaredEnOnly=!!(langMeta&&/en-only/i.test(langMeta.getAttribute('content')||''));
  h.querySelectorAll('a[href]').forEach(function(a){var hr=a.getAttribute('href');if(hr&&!/^(https?:|mailto:|tel:|#)/i.test(hr))a.href=new URL(hr,url).href;});
  var cards=h.querySelectorAll('details.card,details.question-card');
  if(!cards.length)cards=h.querySelectorAll('details');
@@ -279,6 +332,16 @@ function renderPaper(tgt,src,url,sess,code){
   'DI04009011/summer-2026':true
  };
  var englishMarkup=h.innerHTML,gujaratiMarkup=null,gujaratiPromise=null;
+ var englishCardCount=h.querySelectorAll('details').length;
+ var hasInlineGu=h.querySelectorAll(GUSEL).length>0;
+ // Gujarati exists only when the paper carries original Gujarati blocks, or (for papers not declared
+ // English-only) has a separately stored Gujarati source. Otherwise the button is shown disabled.
+ var gujaratiPossible=hasInlineGu||(!declaredEnOnly&&!!separateGujarati[paperKey]);
+ var guNotice=gujaratiPossible?'':'આ પેપર હાલમાં માત્ર English માં ઉપલબ્ધ છે. · This paper is currently available in English only.';
+ if(!gujaratiPossible){
+  var guBtnOff=langBar.querySelector('button[data-lang="gu"]');
+  if(guBtnOff){guBtnOff.disabled=true;guBtnOff.setAttribute('aria-disabled','true');guBtnOff.title='Gujarati answers are not available for this paper yet';guBtnOff.style.opacity='.5';guBtnOff.style.cursor='not-allowed';}
+ }
  function updateLanguageButtons(lang){
   languageSelect.forEach(function(btn){
    var active=btn.getAttribute('data-lang')===lang;
@@ -305,7 +368,7 @@ function renderPaper(tgt,src,url,sess,code){
   var source=String(cfg.rest||'/wp-json/diplomaone/v1/')+'gujarati/'+encodeURIComponent(code)+'/'+encodeURIComponent(sess);
   gujaratiPromise=refreshReaderNonce().then(function(nonce){
    if(!nonce)throw new Error('Please sign in to load purchased Gujarati answers');
-   return fetch(source,{cache:'no-store',credentials:'same-origin',headers:{'X-WP-Nonce':nonce}});
+   return fetchRetry(source,{cache:'no-store',credentials:'same-origin',headers:{'X-WP-Nonce':nonce}});
   }).then(function(r){
    if(!r.ok)throw new Error('Gujarati source HTTP '+r.status);
    return r.text();
@@ -326,9 +389,13 @@ function renderPaper(tgt,src,url,sess,code){
    }
    var gc=gh.querySelectorAll('details');
    if(!gc.length)throw new Error('Gujarati source has no question cards');
+   // Safety: a Gujarati source must really contain Gujarati and line up with the English paper,
+   // otherwise students would see answers that belong to a different version of the paper.
+   if(guCount(gh.textContent)<200)throw new Error('Gujarati source has no Gujarati text');
+   if(englishCardCount&&gc.length!==englishCardCount)throw new Error('Gujarati source does not match this paper version');
    gh.querySelectorAll('img[src]').forEach(function(img){
     var path=img.getAttribute('src');
-    if(path&&!/^(https?:|data:|blob:|#)/i.test(path))img.src=GH+encodeURIComponent(code)+'/'+encodeURIComponent(sess)+'/'+path.split('/').map(encodeURIComponent).join('/');
+    if(path&&!/^(https?:|data:|blob:|#)/i.test(path))img.src=assetUrl(code,path,GH+encodeURIComponent(code)+'/'+encodeURIComponent(sess)+'/');
    });
    gujaratiMarkup=gh.innerHTML;
    return gujaratiMarkup;
@@ -341,9 +408,10 @@ function renderPaper(tgt,src,url,sess,code){
    h.innerHTML=englishMarkup;
    setLanguageVisibility('en');
    updateLanguageButtons('en');
-   langStatus.textContent='Showing English answers.';
+   langStatus.textContent=guNotice||'Showing English answers.';
    return;
   }
+  if(!gujaratiPossible){langStatus.textContent=guNotice;return;}
   // First use original Gujarati text already embedded alongside English answers.
   h.innerHTML=englishMarkup;
   if(setLanguageVisibility('gu')){
